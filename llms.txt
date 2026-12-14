@@ -1,0 +1,14 @@
+# tool-delegate
+
+> Zero-dependency Python package for least privilege in multi-agent systems: `with delegation.delegate(agent, tools=[...])` builds a chain; a tool is allowed only if every step holds it (intersection, cannot widen), with a depth limit and optional per-agent ceilings. Works alone or as a tooljigi gate. Python 3.11+.
+
+Install: `pip install tool-delegate`.
+
+- `Delegation(max_depth=3, agents={agent: [patterns]}, unknown_agents="deny")`; `from_config(section)`.
+- `with d.delegate("researcher", tools=["search", "get_*"], reason=...):` nests; `d.chain()`, `d.agents()`, `d.allowed(tool)`, `d.denial(tool)`, `d.filter(tools)`, `@d.guard` (raises `DelegationDenied`).
+- No chain = abstain (other gates decide). Chain from code, else from `principal.attrs["delegation"] = [{"agent", "tools"}]`.
+- tooljigi: `gates=[Delegation]` with `[delegate]` (`max_depth`, `unknown_agents`, `[delegate.agents]`). Reasons: `delegation_scope:<agent>`, `delegation_ceiling:<agent>`, `delegation_unknown_agent:<agent>`, `delegation_too_deep`, `delegation_invalid`.
+
+## Docs
+
+- [README](https://github.com/DavidLeeeee/tool-delegate/blob/main/README.md)
