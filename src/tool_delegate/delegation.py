@@ -65,6 +65,10 @@ class DelegationDenied(Exception):
         self.reason = reason
 
 
+def _deny(reason: str) -> dict[str, str]:
+    return {"verdict": "deny", "reason": reason}
+
+
 def _patterns(where: str, value: object) -> tuple[str, ...]:
     if isinstance(value, str) or not isinstance(value, Iterable):
         raise DelegationError(f"{where} must be a list of tool names or patterns")
@@ -107,7 +111,10 @@ class Delegation:
     """Records who delegated what to which agent, and enforces it.
 
     ``with delegation.delegate("researcher", tools=["search", "get_*"]):`` adds a step to the
-    chain for everything inside (threads and asyncio tasks started inside inherit it). A tool is
+    chain for everything inside. asyncio tasks started inside inherit it; a plain thread does
+    **not** (Python context variables are not copied into threads), so run thread work with
+    ``contextvars.copy_context().run(...)`` or pass the chain with the caller
+    (``principal.attrs["delegation"]``). A tool is
     allowed only if **every** step holds it: the effective tools are the intersection, so a
     sub-agent can never get more than its parent. Optional per-agent ceilings (``agents``) cap
     an agent whatever a step grants it.
@@ -119,6 +126,10 @@ class Delegation:
 
     ``agents`` (ceilings) also defines the known agents: with ``unknown_agents="deny"`` a step
     for an agent not listed there is denied. Without ``agents`` every agent id is accepted.
+
+    As a gate it also reads ``principal.via`` (the agents acting for the user, outermost first):
+    every agent there must be known and its ceiling must hold the tool, even when no chain was
+    passed; and when both are given, the chain's agents must be exactly ``via``.
     """
 
     name = "delegate"
@@ -197,13 +208,24 @@ class Delegation:
         if len(steps) > self.max_depth:
             return "delegation_too_deep"
         for step in steps:
-            ceiling = self._ceilings.get(step.agent)
-            if ceiling is None and self._ceilings and self.unknown_agents == "deny":
-                return f"delegation_unknown_agent:{step.agent}"
+            reason = self._agent_denial(step.agent, tool)
+            if reason is not None and reason.startswith("delegation_unknown_agent"):
+                return reason
             if not step.holds(tool):
                 return f"delegation_scope:{step.agent}"
-            if ceiling is not None and not ceiling.fullmatch(tool):
-                return f"delegation_ceiling:{step.agent}"
+            if reason is not None:
+                return reason
+        return None
+
+    def _agent_denial(self, agent: str, tool: str) -> str | None:
+        """Ceiling and known-agent rules for one agent, whatever any step grants it."""
+        ceiling = self._ceilings.get(agent)
+        if ceiling is None:
+            if self._ceilings and self.unknown_agents == "deny":
+                return f"delegation_unknown_agent:{agent}"
+            return None
+        if not ceiling.fullmatch(tool):
+            return f"delegation_ceiling:{agent}"
         return None
 
     def allowed(self, tool: str, chain: Iterable[Step] | None = None) -> bool:
@@ -212,22 +234,43 @@ class Delegation:
     # ---------------------------------------------------------------- gate
 
     def check(self, ctx: Any) -> dict[str, str] | None:
-        """Gate contract: hide and deny tools the chain does not hold; abstain without a chain.
+        """Gate contract: hide and deny tools the delegation does not hold.
 
         The chain is ``ctx.principal.attrs["delegation"]`` (from the caller) followed by the steps
-        of :meth:`delegate` (from code): every step must hold the tool.
+        of :meth:`delegate` (from code): every step must hold the tool. ``ctx.principal.via``
+        (the acting agents) is checked against the ceilings even without a chain, and must match
+        the chain's agents when both are given. With neither a chain nor ``via`` the gate
+        abstains: the caller acts directly and other gates decide.
         """
-        attrs = getattr(getattr(ctx, "principal", None), "attrs", None)
-        raw = attrs.get("delegation") if isinstance(attrs, Mapping) else None
-        try:
-            given = self.chain_from(raw) if raw is not None else ()
-        except DelegationError:
-            return {"verdict": "deny", "reason": "delegation_invalid"}
+        principal = getattr(ctx, "principal", None)
+        tool = str(getattr(ctx, "tool", ""))
+        attrs = getattr(principal, "attrs", None)
+        given: tuple[Step, ...] = ()
+        if isinstance(attrs, Mapping) and "delegation" in attrs:
+            try:
+                given = self.chain_from(attrs["delegation"])
+            except DelegationError:
+                return _deny("delegation_invalid")
+            if not given:  # a delegation that names no step grants nothing
+                return _deny("delegation_invalid")
+        via = getattr(principal, "via", None) or ()
+        if isinstance(via, str) or not all(isinstance(agent, str) for agent in via):
+            return _deny("delegation_invalid")
+        via = tuple(via)
         chain = (*given, *self._chain.get())
+        if via:
+            if len(via) > self.max_depth:
+                return _deny("delegation_too_deep")
+            if chain and tuple(step.agent for step in chain) != via:
+                return _deny("delegation_mismatch")
+            for agent in via:
+                reason = self._agent_denial(agent, tool)
+                if reason is not None:
+                    return _deny(reason)
         if not chain:
             return None
-        reason = self.denial(str(getattr(ctx, "tool", "")), chain)
-        return {"verdict": "deny", "reason": reason} if reason else None
+        reason = self.denial(tool, chain)
+        return _deny(reason) if reason else None
 
     # ---------------------------------------------------------- standalone
 

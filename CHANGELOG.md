@@ -15,14 +15,22 @@ Release candidate for 1.0.0 (install with `pip install --pre`).
 - A chain set in code replaced the chain that came with the caller (`principal.attrs["delegation"]`),
   so code could widen what the caller was given. Both now apply: the caller's steps first, then the
   steps from `delegate()`; every step must hold the tool.
+- The gate did not read `principal.via`: without a chain object, an agent's ceiling and
+  `unknown_agents = "deny"` were not applied and the gate abstained, so other gates decided with
+  the user's full rights. Every agent in `via` is now checked.
+- A chain whose agents differ from `via` is denied (`delegation_mismatch`): a sub-agent could
+  present a wider agent's step.
+- An empty `delegation` list in the caller's attrs abstained (whole user rights); it is now denied
+  (`delegation_invalid`).
 
 ### Changed
 
 - Patterns are compiled once per step instead of on every check.
+- Docs: a chain does not follow into plain threads (it never did; the docstring said it did).
 
 ### Stability
 
-From 1.0.0 this package follows Semantic Versioning; see "Stability" in the README.
+From 1.0.0 this package follows Semantic Versioning; see "Stability" in the README. SECURITY.md: the previous minor release also gets security fixes for six months; deprecation and Python support rules are written down. Reason codes are part of the API.
 
 ## [0.1.1] - 2026-12-15
 

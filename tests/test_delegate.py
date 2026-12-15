@@ -15,6 +15,7 @@ from tool_delegate import Delegation, DelegationDenied, DelegationError, Step
 class Principal:
     id: str = "alice"
     attrs: Any = field(default_factory=dict)
+    via: Any = ()
 
 
 @dataclass
@@ -75,7 +76,8 @@ def test_chain_from_principal_attrs() -> None:
     attrs = {"delegation": [{"agent": "bot", "tools": ["search"]}, {"agent": "sub", "tools": ["search", "x"]}]}
     assert d.check(Ctx("search", Principal(attrs=attrs))) is None
     assert d.check(Ctx("x", Principal(attrs=attrs))) == {"verdict": "deny", "reason": "delegation_scope:bot"}
-    assert d.check(Ctx("x", Principal(attrs={"delegation": []}))) is None
+    # a delegation that names no step grants nothing (it used to abstain: whole user rights)
+    assert d.check(Ctx("x", Principal(attrs={"delegation": []}))) == {"verdict": "deny", "reason": "delegation_invalid"}
     for bad in ("bot", [3], [{"agent": "bad agent", "tools": ["x"]}], [{"agent": "a", "tools": "x"}]):
         assert d.check(Ctx("x", Principal(attrs={"delegation": bad}))) == {
             "verdict": "deny",
@@ -169,3 +171,42 @@ def test_chains_of_two_delegations_are_independent() -> None:
             assert a.agents() == ("x",) and b.agents() == ("y",)
         assert b.chain() == ()
     assert a.chain() == ()
+
+
+# ---------------------------------------------------- re-review D1-D3: principal.via
+
+
+def deny(reason: str) -> dict[str, str]:
+    return {"verdict": "deny", "reason": reason}
+
+
+def test_via_alone_applies_ceilings_and_unknown_agents() -> None:
+    """D1: an agent in via is checked even when nobody passed a chain."""
+    d = Delegation(agents={"researcher": ["search", "get_*"]})
+    assert d.check(Ctx("get_user", Principal(via=("researcher",)))) is None
+    assert d.check(Ctx("delete_user", Principal(via=("researcher",)))) == deny("delegation_ceiling:researcher")
+    assert d.check(Ctx("search", Principal(via=("rogue",)))) == deny("delegation_unknown_agent:rogue")
+    assert d.check(Ctx("search", Principal(via=("researcher", "rogue")))) == deny("delegation_unknown_agent:rogue")
+    lenient = Delegation(agents={"researcher": ["search"]}, unknown_agents="allow")
+    assert lenient.check(Ctx("delete_user", Principal(via=("rogue",)))) is None
+    assert Delegation().check(Ctx("delete_user", Principal(via=("any",)))) is None  # no ceilings configured
+
+
+def test_via_depth_and_shape() -> None:
+    d = Delegation(max_depth=2)
+    assert d.check(Ctx("x", Principal(via=("a", "b", "c")))) == deny("delegation_too_deep")
+    assert d.check(Ctx("x", Principal(via="a"))) == deny("delegation_invalid")
+    assert d.check(Ctx("x", Principal(via=(1,)))) == deny("delegation_invalid")
+
+
+def test_chain_agents_must_be_via() -> None:
+    """D3: a sub-agent cannot claim a wider agent's step."""
+    d = Delegation(agents={"researcher": ["search", "send_email"], "summarizer": ["search"]})
+    claimed = {"delegation": [{"agent": "researcher", "tools": ["search", "send_email"]}]}
+    who = Principal(attrs=claimed, via=("summarizer",))
+    assert d.check(Ctx("send_email", who)) == deny("delegation_mismatch")
+    honest = Principal(attrs=claimed, via=("researcher",))
+    assert d.check(Ctx("send_email", honest)) is None
+    with d.delegate("summarizer", tools=["search"]):
+        assert d.check(Ctx("search", Principal(attrs=claimed, via=("researcher", "summarizer")))) is None
+        assert d.check(Ctx("search", Principal(attrs=claimed, via=("researcher",)))) == deny("delegation_mismatch")
