@@ -4,12 +4,40 @@ from __future__ import annotations
 
 import functools
 import inspect
+import itertools
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from typing import Any, Literal, TypeVar, cast
+from types import MappingProxyType
+from typing import Any, Generic, Literal, TypeVar, cast
+
+# One module-level ContextVar for every instance (the Python docs advise against creating
+# them per instance: a context keeps each one alive). Each instance owns one key in it.
+_SLOTS: ContextVar[Mapping[int, Any]] = ContextVar("tool_delegate_slots", default=MappingProxyType({}))
+_SLOT_KEYS = itertools.count()
+_V = TypeVar("_V")
+
+
+class _Slot(Generic[_V]):
+    """A per-instance value in the current context, with the ``ContextVar`` interface."""
+
+    __slots__ = ("_default", "_key")
+
+    def __init__(self, default: _V) -> None:
+        self._key = next(_SLOT_KEYS)
+        self._default = default
+
+    def get(self) -> _V:
+        return cast(_V, _SLOTS.get().get(self._key, self._default))
+
+    def set(self, value: _V) -> Token[Mapping[int, Any]]:
+        return _SLOTS.set(MappingProxyType({**_SLOTS.get(), self._key: value}))
+
+    def reset(self, token: Token[Mapping[int, Any]]) -> None:
+        _SLOTS.reset(token)
+
 
 F = TypeVar("F", bound=Callable[..., Any])
 _AGENT = re.compile(r"[A-Za-z0-9_.:@/-]{1,128}")
@@ -101,7 +129,7 @@ class Delegation:
         self.max_depth = max_depth
         self.unknown_agents: Unknown = unknown_agents
         self._ceilings = {name: _compile(_patterns(f"agents.{name}", tools)) for name, tools in (agents or {}).items()}
-        self._chain: ContextVar[tuple[Step, ...]] = ContextVar(f"tool_delegate_{id(self):x}", default=())
+        self._chain: _Slot[tuple[Step, ...]] = _Slot(())
 
     @classmethod
     def from_config(cls, section: Mapping[str, Any]) -> Delegation:

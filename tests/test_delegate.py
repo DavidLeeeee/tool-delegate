@@ -157,3 +157,13 @@ def test_filter_and_guard() -> None:
         asyncio.run(find("q"))
     with pytest.raises(ValueError, match="name="):
         d.guard(functools.partial(print))
+
+
+def test_chains_of_two_delegations_are_independent() -> None:
+    a, b = Delegation(), Delegation()
+    with a.delegate("x", ["t"]):
+        assert b.chain() == ()
+        with b.delegate("y", ["u"]):
+            assert a.agents() == ("x",) and b.agents() == ("y",)
+        assert b.chain() == ()
+    assert a.chain() == ()

@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-15
+
+### Changed
+
+- `Delegation` keeps its chain in one module-level ContextVar instead of creating one per instance.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
@@ -17,5 +23,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `chain()`, `agents()` (for `Principal.via` and audit logs), `allowed()`, `denial()`, `filter()` and the
   `@guard` decorator.
 
-[Unreleased]: https://github.com/DavidLeeeee/tool-delegate/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/DavidLeeeee/tool-delegate/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/DavidLeeeee/tool-delegate/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DavidLeeeee/tool-delegate/releases/tag/v0.1.0
