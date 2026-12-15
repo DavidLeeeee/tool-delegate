@@ -82,11 +82,21 @@ with jigi.context(user), delegation.delegate("researcher", tools=["search", "fet
 
 The gate hides tools the chain does not hold (list phase) and denies them (call phase). If your app builds the caller per request, put the chain in the principal instead: `{"id": "alice", "via": ["researcher"], "attrs": {"delegation": [{"agent": "researcher", "tools": ["search"]}]}}`.
 
-## Not in v1
+## Chains from the caller
 
-OAuth 2.0 Token Exchange, signed delegation tokens across processes, and step-up authentication are planned for a later version. v1 enforces delegation inside one process.
+A service that starts an agent can pass the chain with the caller (`principal.attrs["delegation"]`, a list of `{agent, tools}`). Those steps come first; steps added in code with `delegate()` follow, and every step must hold the tool. Code can only narrow what the caller was given, never widen it.
+
+`[delegate.agents]` (ceilings) also defines the known agents: with `unknown_agents = "deny"` a step for an agent not listed there is denied. Without `agents`, every agent id is accepted.
+
+## Not in 1.0
+
+OAuth 2.0 Token Exchange, signed delegation tokens across processes, and step-up authentication are planned for a later version. 1.0 enforces delegation inside one process (and trusts the chain the application puts in `principal.attrs`).
 
 OWASP Top 10 for Agentic Applications: **ASI03** (identity and privilege abuse: agents inheriting too many rights) and **ASI07** (insecure inter-agent communication: what a sub-agent may do).
+
+## Stability
+
+From 1.0.0 this package follows [Semantic Versioning](https://semver.org/). The public API is everything exported in `__all__`, plus the `[delegate]` section and the chain format in `principal.attrs`. Breaking changes come only in a new major version; something to be removed first warns (`DeprecationWarning`) for at least one minor release. Security fixes go to the latest minor release of the current major version (see [SECURITY.md](SECURITY.md)).
 
 ## License
 

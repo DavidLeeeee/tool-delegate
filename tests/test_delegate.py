@@ -81,8 +81,10 @@ def test_chain_from_principal_attrs() -> None:
             "verdict": "deny",
             "reason": "delegation_invalid",
         }
-    with d.delegate("inner", tools=["y"]):  # the code-level chain wins over attrs
-        assert d.check(Ctx("y", Principal(attrs=attrs))) is None
+    with d.delegate("inner", tools=["y", "search"]):  # code can only narrow what the caller was given
+        assert d.check(Ctx("y", Principal(attrs=attrs))) == {"verdict": "deny", "reason": "delegation_scope:bot"}
+        assert d.check(Ctx("search", Principal(attrs=attrs))) is None
+        assert d.check(Ctx("y", Principal())) is None
 
 
 def test_step_validation() -> None:

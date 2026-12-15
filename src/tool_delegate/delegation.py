@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Generic, Literal, TypeVar, cast
 
@@ -86,6 +86,10 @@ class Step:
     agent: str
     tools: tuple[str, ...]
     reason: str | None = None
+    _regex: re.Pattern[str] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_regex", _compile(self.tools))
 
     @classmethod
     def of(cls, agent: object, tools: object, reason: object = None) -> Step:
@@ -96,7 +100,7 @@ class Step:
         return cls(agent, _patterns(f"tools of {agent!r}", tools), reason)
 
     def holds(self, tool: str) -> bool:
-        return _compile(self.tools).fullmatch(tool) is not None
+        return self._regex.fullmatch(tool) is not None
 
 
 class Delegation:
@@ -109,7 +113,12 @@ class Delegation:
     an agent whatever a step grants it.
 
     With no delegation in effect the gate abstains: the caller acts directly and other gates
-    (tool-rbac) decide.
+    (tool-rbac) decide. A chain can also arrive with the caller (``principal.attrs["delegation"]``,
+    set by the service that started the agent); it comes first, and steps added in code with
+    :meth:`delegate` follow it, so code can only narrow what the caller was given.
+
+    ``agents`` (ceilings) also defines the known agents: with ``unknown_agents="deny"`` a step
+    for an agent not listed there is denied. Without ``agents`` every agent id is accepted.
     """
 
     name = "delegate"
@@ -205,20 +214,18 @@ class Delegation:
     def check(self, ctx: Any) -> dict[str, str] | None:
         """Gate contract: hide and deny tools the chain does not hold; abstain without a chain.
 
-        The chain comes from :meth:`delegate`, or else from ``ctx.principal.attrs["delegation"]``.
+        The chain is ``ctx.principal.attrs["delegation"]`` (from the caller) followed by the steps
+        of :meth:`delegate` (from code): every step must hold the tool.
         """
-        chain = self._chain.get()
+        attrs = getattr(getattr(ctx, "principal", None), "attrs", None)
+        raw = attrs.get("delegation") if isinstance(attrs, Mapping) else None
+        try:
+            given = self.chain_from(raw) if raw is not None else ()
+        except DelegationError:
+            return {"verdict": "deny", "reason": "delegation_invalid"}
+        chain = (*given, *self._chain.get())
         if not chain:
-            attrs = getattr(getattr(ctx, "principal", None), "attrs", None)
-            raw = attrs.get("delegation") if isinstance(attrs, Mapping) else None
-            if raw is None:
-                return None
-            try:
-                chain = self.chain_from(raw)
-            except DelegationError:
-                return {"verdict": "deny", "reason": "delegation_invalid"}
-            if not chain:
-                return None
+            return None
         reason = self.denial(str(getattr(ctx, "tool", "")), chain)
         return {"verdict": "deny", "reason": reason} if reason else None
 

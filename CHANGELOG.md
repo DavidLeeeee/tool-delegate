@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0rc1] - 2026-12-15
+
+Release candidate for 1.0.0 (install with `pip install --pre`).
+
+### Security
+
+- A chain set in code replaced the chain that came with the caller (`principal.attrs["delegation"]`),
+  so code could widen what the caller was given. Both now apply: the caller's steps first, then the
+  steps from `delegate()`; every step must hold the tool.
+
+### Changed
+
+- Patterns are compiled once per step instead of on every check.
+
+### Stability
+
+From 1.0.0 this package follows Semantic Versioning; see "Stability" in the README.
+
 ## [0.1.1] - 2026-12-15
 
 ### Changed
@@ -23,6 +41,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `chain()`, `agents()` (for `Principal.via` and audit logs), `allowed()`, `denial()`, `filter()` and the
   `@guard` decorator.
 
-[Unreleased]: https://github.com/DavidLeeeee/tool-delegate/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/DavidLeeeee/tool-delegate/compare/v1.0.0rc1...HEAD
+[1.0.0rc1]: https://github.com/DavidLeeeee/tool-delegate/compare/v0.1.1...v1.0.0rc1
 [0.1.1]: https://github.com/DavidLeeeee/tool-delegate/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DavidLeeeee/tool-delegate/releases/tag/v0.1.0
